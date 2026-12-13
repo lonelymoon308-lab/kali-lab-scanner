@@ -1,0 +1,47 @@
+services:
+  web:
+    image: nginx:1.27-alpine
+    networks:
+      lab:
+        ipv4_address: 172.30.0.10
+
+  redis:
+    image: redis:7-alpine
+    networks:
+      lab:
+        ipv4_address: 172.30.0.11
+
+  ftp:
+    image: fauria/vsftpd:latest
+    environment:
+      FTP_USER: lab
+      FTP_PASS: lab
+      PASV_ADDRESS: 172.30.0.12
+      PASV_MIN_PORT: 21100
+      PASV_MAX_PORT: 21110
+    networks:
+      lab:
+        ipv4_address: 172.30.0.12
+
+  scanner:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["--target", "172.30.0.0/24", "--ports", "21,80,6379", "--timeout", "1", "--output", "/reports/lab-report.json"]
+    volumes:
+      - lab-reports:/reports
+    networks:
+      - lab
+    depends_on:
+      - web
+      - redis
+      - ftp
+
+networks:
+  lab:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  lab-reports:
