@@ -1,0 +1,143 @@
+name: Release packages
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package and freezer
+        run: python -m pip install . pyinstaller
+      - name: Test
+        run: python -m pip install pytest && pytest
+      - name: Build Linux executable
+        run: pyinstaller --clean --onefile --name labscan --distpath build/bin --workpath build/pyinstaller --paths src packaging/labscan_entry.py
+      - name: Package Debian, AppImage, and executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/deb-root/usr/bin dist/deb-root/DEBIAN dist/AppDir/usr/bin dist/AppDir/usr/share/applications
+          install -m 755 build/bin/labscan dist/deb-root/usr/bin/labscan
+          cat > dist/deb-root/DEBIAN/control <<EOF
+          Package: kali-lab-scanner
+          Version: ${version}
+          Section: net
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Kali Lab Scanner contributors
+          Description: Safety-focused TCP port scanner for authorized private lab networks
+           Scans private lab targets and creates JSON, CSV, Markdown, or HTML reports.
+          EOF
+          dpkg-deb --root-owner-group --build dist/deb-root "dist/kali-lab-scanner_${version}_amd64.deb"
+
+          install -m 755 build/bin/labscan dist/AppDir/usr/bin/labscan
+          cat > dist/AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          APPDIR="$(dirname "$(readlink -f "$0")")"
+          exec "$APPDIR/usr/bin/labscan" "$@"
+          EOF
+          chmod 755 dist/AppDir/AppRun
+          cat > dist/AppDir/labscan.desktop <<'EOF'
+          [Desktop Entry]
+          Name=Kali Lab Scanner
+          Comment=Scanner for authorized private lab networks
+          Exec=labscan
+          Icon=labscan
+          Type=Application
+          Terminal=true
+          Categories=Network;
+          EOF
+          cat > dist/AppDir/labscan.svg <<'EOF'
+          <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+            <rect x="12" y="12" width="232" height="232" rx="28" fill="#07110b" stroke="#38e879" stroke-width="12"/>
+            <circle cx="128" cy="128" r="55" fill="none" stroke="#38e879" stroke-width="12"/>
+            <path d="M40 128h45m86 0h45M128 40v45m0 86v45m-39-95 28 28 53-56" fill="none" stroke="#38e879" stroke-linecap="round" stroke-linejoin="round" stroke-width="12"/>
+          </svg>
+          EOF
+          curl --fail --location --retry 3 \
+            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
+            --output dist/appimagetool
+          chmod 755 dist/appimagetool
+          ARCH=x86_64 dist/appimagetool --appimage-extract-and-run \
+            dist/AppDir "dist/kali-lab-scanner-${version}-linux-x86_64.AppImage"
+          install -m 755 build/bin/labscan "dist/kali-lab-scanner-${version}-linux-x86_64"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kali-lab-scanner-linux
+          path: dist/kali-lab-scanner*
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package and freezer
+        run: python -m pip install . pyinstaller
+      - name: Test
+        run: python -m pip install pytest; pytest
+      - name: Build Windows executable
+        run: pyinstaller --clean --onefile --name labscan --distpath build/bin --workpath build/pyinstaller --paths src packaging/labscan_entry.py
+      - name: Stage Windows artifacts
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build/bin/labscan.exe "dist/kali-lab-scanner-$version-windows-x86_64.exe"
+          Compress-Archive -Path build/bin/labscan.exe -DestinationPath "dist/kali-lab-scanner-$version-windows-x86_64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kali-lab-scanner-windows
+          path: dist/kali-lab-scanner*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package and freezer
+        run: python -m pip install . pyinstaller
+      - name: Test
+        run: python -m pip install pytest && pytest
+      - name: Build macOS executable
+        run: pyinstaller --clean --onefile --name labscan --distpath build/bin --workpath build/pyinstaller --paths src packaging/labscan_entry.py
+      - name: Package macOS executable
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          install -m 755 build/bin/labscan dist/labscan
+          tar -czf "dist/kali-lab-scanner-${version}-macos-$(uname -m).tar.gz" -C dist labscan
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kali-lab-scanner-macos
+          path: dist/kali-lab-scanner-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

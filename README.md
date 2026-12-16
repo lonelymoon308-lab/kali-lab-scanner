@@ -18,7 +18,19 @@ An authorized, safety-focused TCP port scanner for local labs, VMs, Docker netwo
 
 ## Install
 
-Requirements: Python 3.10 or newer.
+Prebuilt packages are available from the repository's **Releases** page:
+Linux x86-64 `.deb` and AppImage packages, a Windows x86-64 `.exe` (and ZIP),
+and a macOS executable `.tar.gz` for the runner's architecture. The standalone
+binary includes Python but does not bundle Nmap; install Nmap separately to use
+`--mode nmap`.
+
+On Kali/Debian, install the `.deb` with:
+
+```bash
+sudo apt install ./kali-lab-scanner_VERSION_amd64.deb
+```
+
+Requirements for source installation: Python 3.10 or newer.
 
 ```bash
 git clone <your-repository-url>
